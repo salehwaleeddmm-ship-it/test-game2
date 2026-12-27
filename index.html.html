@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Gorilla Bot VR — WebXR Sky-Park Sandbox</title>
+
+  <!-- PWA-Ready Meta Tags for PWABuilder -->
+  <meta name="theme-color" content="#06b6d4" />
+  <meta name="description" content="A WebXR Gorilla-Tag-style 3D Robot Sandbox game set in a glowing Neon Sky-Park & Floating Jungle Arena." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Gorilla Bot VR" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Three.js + WebXR VRButton via esm.sh importmap -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://esm.sh/three@0.160.0",
+        "three/addons/": "https://esm.sh/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    * { box-sizing: border-box; font-family: 'Inter', sans-serif; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #050814;
+      color: #f8fafc;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .glass-panel {
+      background: rgba(9, 14, 28, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 8px;
+      height: 8px;
+      margin: -4px 0 0 -4px;
+      border-radius: 9999px;
+      background: rgba(34, 211, 238, 0.85);
+      box-shadow: 0 0 10px rgba(34, 211, 238, 0.9);
+      pointer-events: none;
+      z-index: 20;
+      transition: transform 0.1s ease;
+    }
+    #toast {
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    #toast.hidden-toast {
+      opacity: 0;
+      transform: translate(-50%, 14px);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Three.js Canvas Mount -->
+  <div id="canvas-mount" class="w-full h-full"></div>
+
+  <!-- Minimal Center Crosshair (Desktop) -->
+  <div id="crosshair"></div>
+
+  <!-- Top-Left Minimal HUD: Title + Stats -->
+  <div class="fixed top-4 left-4 z-30 flex flex-col gap-2 pointer-events-none">
+    <div class="glass-panel px-4 py-2.5 rounded-2xl shadow-xl">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]"></span>
+        <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white">Gorilla Bot <span class="text-cyan-400">VR</span></h1>
+      </div>
+      <p class="text-[11px] text-slate-300 mt-0.5">Neon Sky-Park • WebXR Sandbox</p>
+    </div>
+
+    <div class="glass-panel px-3.5 py-2 rounded-xl flex items-center gap-4 text-[11px] font-mono text-slate-200 shadow-lg">
+      <div>FPS: <span id="hud-fps" class="text-emerald-400 font-bold">60</span></div>
+      <div>ALT: <span id="hud-height" class="text-cyan-400 font-bold">1.8m</span></div>
+      <div>GRAV: <span id="hud-grav" class="text-purple-400 font-bold">NORM</span></div>
+    </div>
+  </div>
+
+  <!-- Top-Right Action Controls -->
+  <div class="fixed top-4 right-4 z-30 flex flex-wrap justify-end gap-2 max-w-[60vw]">
+    <button id="btn-view" class="glass-panel hover:bg-slate-800/80 px-3 py-2 rounded-xl text-xs font-semibold text-slate-100 flex items-center gap-1.5 transition active:scale-95 shadow-lg cursor-pointer">
+      <span>👁</span>
+      <span id="view-label">1st Person</span>
+    </button>
+    <button id="btn-gravity" class="glass-panel hover:bg-slate-800/80 px-3 py-2 rounded-xl text-xs font-semibold text-purple-300 flex items-center gap-1.5 transition active:scale-95 shadow-lg cursor-pointer">
+      <span>🌙</span>
+      <span>Moon Grav</span>
+    </button>
+    <button id="btn-reset" class="glass-panel hover:bg-slate-800/80 px-3 py-2 rounded-xl text-xs font-semibold text-cyan-300 flex items-center gap-1.5 transition active:scale-95 shadow-lg cursor-pointer">
+      <span>↺</span>
+      <span>Reset</span>
+    </button>
+    <button id="btn-enter-vr" class="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-xs font-extrabold text-white flex items-center gap-1.5 transition active:scale-95 shadow-lg shadow-cyan-500/30 border border-cyan-300/40 cursor-pointer">
+      <span>🥽</span>
+      <span id="vr-label">ENTER VR</span>
+    </button>
+  </div>
+
+  <!-- Bottom-Center Controls Hint -->
+  <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none hidden sm:block">
+    <div class="glass-panel px-4 py-2 rounded-full text-[11px] font-medium text-slate-200 flex items-center gap-3 shadow-xl whitespace-nowrap">
+      <span><kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-cyan-300">Click</kbd> Look</span>
+      <span><kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-cyan-300">WASD</kbd> Move</span>
+      <span><kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-cyan-300">Space</kbd> Jump</span>
+      <span><kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-cyan-300">Q / L-Click</kbd> Left Push</span>
+      <span><kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-cyan-300">E / R-Click</kbd> Right Push</span>
+    </div>
+  </div>
+
+  <!-- Toast Message -->
+  <div id="toast" class="hidden-toast fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-cyan-400/95 text-slate-950 font-bold text-xs shadow-2xl border border-cyan-200/70 whitespace-nowrap">
+    <span id="toast-text">Welcome to Neon Sky-Park!</span>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // --- 1. Scene, Sky & Renderer Setup ---
+    const mount = document.getElementById('canvas-mount');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070b1a);
+    scene.fog = new THREE.FogExp2(0x091026, 0.011);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 220);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.xr.enabled = true;
+    renderer.domElement.id = 'game-canvas';
+    mount.appendChild(renderer.domElement);
+
+    // --- 2. Vibrant Sky-Park Lighting ---
+    const hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x1e1b4b, 1.0);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xe0f2fe, 1.8);
+    sunLight.position.set(28, 48, 22);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 5;
+    sunLight.shadow.camera.far = 140;
+    const d = 42;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    const rimLight = new THREE.DirectionalLight(0xec4899, 0.75);
+    rimLight.position.set(-30, 18, -25);
+    scene.add(rimLight);
+
+    // Starfield Backdrop
+    const starGeo = new THREE.BufferGeometry();
+    const starCount = 900;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const r = 65 + Math.random() * 75;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = Math.abs(r * Math.cos(phi)) - 10;
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const starMat = new THREE.PointsMaterial({ color: 0xbae6fd, size: 0.45, transparent: true, opacity: 0.85 });
+    scene.add(new THREE.Points(starGeo, starMat));
+
+    // --- 3. Collision World Registry ---
+    const collidables = []; // Array of { box: THREE.Box3, mesh, type: 'solid' | 'pad' | 'wall' }
+    const animatedRings = [];
+    const jumpPads = [];
+
+    function addSolidBox(w, h, d, x, y, z, mat, opts = {}) {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      if (opts.rx) mesh.rotation.x = opts.rx;
+      if (opts.ry) mesh.rotation.y = opts.ry;
+      if (opts.rz) mesh.rotation.z = opts.rz;
+      mesh.castShadow = opts.castShadow !== false;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      mesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(mesh);
+      collidables.push({ box, mesh, type: opts.type || 'solid' });
+      return mesh;
+    }
+
+    function addHexIsland(radius, height, x, y, z, topMat, rimColor) {
+      const group = new THREE.Group();
+      group.position.set(x, y, z);
+
+      const hexGeo = new THREE.CylinderGeometry(radius, radius * 0.82, height, 6);
+      const island = new THREE.Mesh(hexGeo, topMat);
+      island.castShadow = true;
+      island.receiveShadow = true;
+      group.add(island);
+
+      const rimGeo = new THREE.TorusGeometry(radius * 0.99, 0.14, 10, 6);
+      const rimMat = new THREE.MeshStandardMaterial({
+        color: rimColor,
+        emissive: rimColor,
+        emissiveIntensity: 1.4,
+        roughness: 0.2
+      });
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.rotation.z = Math.PI / 6;
+      rim.position.y = height / 2 - 0.02;
+      group.add(rim);
+
+      scene.add(group);
+      group.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(island);
+      collidables.push({ box, mesh: island, type: 'solid' });
+      return group;
+    }
+
+    function addJumpPad(x, y, z, radius = 1.65, boost = 20, color = 0x22d3ee) {
+      const group = new THREE.Group();
+      group.position.set(x, y, z);
+
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius, radius * 1.12, 0.28, 24),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.7 })
+      );
+      base.receiveShadow = true;
+      group.add(base);
+
+      const core = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius * 0.78, radius * 0.78, 0.32, 24),
+        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.6, roughness: 0.2 })
+      );
+      group.add(core);
+
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(radius * 0.95, 0.07, 10, 32),
+        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.0, transparent: true, opacity: 0.9 })
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.25;
+      group.add(ring);
+
+      scene.add(group);
+      jumpPads.push({ pos: new THREE.Vector3(x, y + 0.3, z), radius: radius + 0.3, boost, ring, baseY: y + 0.25, phase: Math.random() * Math.PI * 2 });
+    }
+
+    // --- 4. Materials for Neon Sky-Park / Floating Jungle Arena ---
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.6, metalness: 0.25 });
+    const islandMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.3 });
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.85, metalness: 0.05 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+    const neonCyan = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 1.25, roughness: 0.25 });
+    const neonPink = new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xdb2777, emissiveIntensity: 1.15, roughness: 0.25 });
+    const neonLime = new THREE.MeshStandardMaterial({ color: 0xa3e635, emissive: 0x65a30d, emissiveIntensity: 1.1, roughness: 0.3 });
+    const wallCorridorMat = new THREE.MeshStandardMaterial({ color: 0x1e1b4b, roughness: 0.4, metalness: 0.4 });
+    const rampMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.45, metalness: 0.3 });
+
+    // --- 5. Build the Map ---
+    // 5a. Glowing Central Platform
+    addHexIsland(16, 1.5, 0, -0.75, 0, floorMat, 0x22d3ee);
+
+    // Subtle Grid on Central Platform
+    const mainGrid = new THREE.GridHelper(24, 24, 0x22d3ee, 0x1e293b);
+    mainGrid.position.y = 0.02;
+    scene.add(mainGrid);
+
+    // 5b. Giant Tree / Stump Centerpiece with Glowing Energy Rings
+    const treeGroup = new THREE.Group();
+    treeGroup.position.set(0, 0, -4);
+    const stump = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.6, 6.2, 12), trunkMat);
+    stump.position.y = 3.1;
+    stump.castShadow = true;
+    stump.receiveShadow = true;
+    treeGroup.add(stump);
+
+    // Hollow Top Platform on Stump
+    const stumpTop = new THREE.Mesh(new THREE.CylinderGeometry(2.85, 2.7, 0.4, 12), grassMat);
+    stumpTop.position.y = 6.2;
+    stumpTop.receiveShadow = true;
+    treeGroup.add(stumpTop);
+    scene.add(treeGroup);
+    treeGroup.updateMatrixWorld(true);
+    collidables.push({ box: new THREE.Box3().setFromObject(stump), mesh: stump, type: 'solid' });
+    collidables.push({ box: new THREE.Box3().setFromObject(stumpTop), mesh: stumpTop, type: 'solid' });
+
+    // Stylized Floating Canopy Leaves
+    const canopyPositions = [
+      [0, 12.2, 0, 5.2, 0x10b981],
+      [-3.8, 10.6, 2.4, 3.4, 0x059669],
+      [4.0, 10.8, -2.0, 3.6, 0x0d9488],
+      [0.6, 10.2, 3.6, 3.0, 0x14b8a6]
+    ];
+    canopyPositions.forEach(([lx, ly, lz, rad, col]) => {
+      const leaf = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(rad, 1),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.75, flatShading: true })
+      );
+      leaf.position.set(lx, ly, lz);
+      leaf.castShadow = true;
+      treeGroup.add(leaf);
+    });
+
+    // Glowing Energy Rings orbiting the Giant Stump
+    for (let i = 0; i < 3; i++) {
+      const eRing = new THREE.Mesh(
+        new THREE.TorusGeometry(4.2 + i * 0.7, 0.08, 10, 48),
+        i % 2 === 0 ? neonCyan : neonPink
+      );
+      eRing.position.set(0, 4.2 + i * 1.9, -4);
+      eRing.rotation.x = Math.PI / 2 + (i - 1) * 0.25;
+      scene.add(eRing);
+      animatedRings.push({ mesh: eRing, speed: (i % 2 === 0 ? 1 : -1) * (0.4 + i * 0.15) });
+    }
+
+    // 5c. Gorilla-Tag-Style Wall-Jump Corridor (two parallel glowing walls)
+    const wallLeft = addSolidBox(1.1, 12, 11, -11.2, 6, 1.5, wallCorridorMat, { type: 'wall' });
+    const wallRight = addSolidBox(1.1, 12, 11, -6.2, 6, 1.5, wallCorridorMat, { type: 'wall' });
+    // Glowing grip strips on inside of corridor
+    for (let i = 0; i < 4; i++) {
+      const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.25, 10.6), neonPink);
+      stripL.position.set(-10.62, 2.2 + i * 2.6, 1.5);
+      scene.add(stripL);
+
+      const stripR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.25, 10.6), neonCyan);
+      stripR.position.set(-6.78, 2.2 + i * 2.6, 1.5);
+      scene.add(stripR);
+    }
+
+    // 5d. Stepped Climbing Pillars
+    const pillarData = [
+      [8.5, 2.4, 5.5, 2.2],
+      [11.2, 4.2, 2.2, 2.2],
+      [9.2, 6.2, -1.8, 2.2],
+      [6.4, 8.0, -4.8, 2.4]
+    ];
+    pillarData.forEach(([px, py, pz, size], idx) => {
+      addSolidBox(size, py, size, px, py / 2, pz, islandMat, { type: 'solid' });
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(size + 0.16, 0.18, size + 0.16), idx % 2 === 0 ? neonLime : neonCyan);
+      cap.position.set(px, py + 0.05, pz);
+      scene.add(cap);
+    });
+
+    // 5e. Tilted Launch Ramp
+    addSolidBox(4.2, 0.6, 10.5, 0, 2.2, 8.2, rampMat, { rx: -0.34, type: 'solid' });
+
+    // 5f. Floating Hexagonal Islands
+    addHexIsland(4.6, 1.2, 0, 6.2, 18, islandMat, 0xf472b6);
+    addHexIsland(4.0, 1.1, -15, 9.5, -9, islandMat, 0xa3e635);
+    addHexIsland(4.8, 1.2, 16, 10.8, -8, islandMat, 0x22d3ee);
+    addHexIsland(5.5, 1.4, 0, 13.5, -18, grassMat, 0xf472b6);
+
+    // 5g. Low-Gravity Jump Pads
+    addJumpPad(0, 0.05, 5.5, 1.5, 20, 0x22d3ee);
+    addJumpPad(-8.7, 0.05, -5.5, 1.6, 22, 0xf472b6);
+    addJumpPad(11.2, 4.3, 2.2, 1.1, 18, 0xa3e635);
+    addJumpPad(0, 6.8, 18, 1.5, 24, 0xf472b6);
+
+    // --- 6. Gorilla-Tag Floating Legless Robot Rig (Hands + Full 3rd-Person Chassis) ---
+    const playerRig = new THREE.Group();
+    playerRig.position.set(0, 1.8, 10.5);
+    scene.add(playerRig);
+
+    const headPivot = new THREE.Group();
+    playerRig.add(headPivot);
+    headPivot.add(camera);
+
+    // Shared Robot Materials
+    const rPrimary = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.6 });
+    const rSecondary = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.45 });
+    const rGlow = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00f0ff, emissiveIntensity: 1.5, roughness: 0.2 });
+
+    function buildRobotHand(side) {
+      const handGroup = new THREE.Group();
+      // Armored Forearm
+      const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.19, 0.48), rPrimary);
+      forearm.position.set(0, 0, 0.22);
+      forearm.castShadow = true;
+      handGroup.add(forearm);
+
+      const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.21, 0.06), rGlow);
+      cuff.position.set(0, 0, 0.02);
+      handGroup.add(cuff);
+
+      // Oversized Grippy Pushing Palm
+      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.14), rSecondary);
+      palm.position.set(0, 0, -0.09);
+      palm.castShadow = true;
+      handGroup.add(palm);
+
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.04), rGlow);
+      grip.position.set(0, 0, -0.155);
+      handGroup.add(grip);
+
+      // 3 Thick Fingers
+      for (let i = -1; i <= 1; i++) {
+        const finger = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.15, 0.08), rPrimary);
+        finger.position.set(i * 0.085, 0.16, -0.11);
+        handGroup.add(finger);
+      }
+
+      // Side Thumb
+      const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 0.08), rPrimary);
+      thumb.position.set(-side * 0.17, 0.02, -0.1);
+      thumb.rotation.z = side * 0.6;
+      handGroup.add(thumb);
+
+      return handGroup;
+    }
+
+    // Left & Right Hand Nodes (used by both WebXR controllers & Desktop fallback)
+    const leftHand = buildRobotHand(-1);
+    const rightHand = buildRobotHand(1);
+    leftHand.position.set(-0.42, -0.34, -0.58);
+    rightHand.position.set(0.42, -0.34, -0.58);
+    headPivot.add(leftHand);
+    headPivot.add(rightHand);
+
+    // Floating Legless Robot Chassis (visible when looking down or in 3rd-person)
+    const bodyGroup = new THREE.Group();
+    bodyGroup.position.set(0, -0.68, 0.08);
+    const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.56, 0.44), rPrimary);
+    bodyGroup.add(torsoMesh);
+    const lowerHull = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.15, 0.28, 8), rSecondary);
+    lowerHull.position.y = -0.38;
+    bodyGroup.add(lowerHull);
+    const chestCore = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 16), rGlow);
+    chestCore.rotation.x = Math.PI / 2;
+    chestCore.position.set(0, 0.02, -0.23);
+    bodyGroup.add(chestCore);
+    // Robot Head (hidden in 1st-person so it doesn't clip camera)
+    const rHead = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.38, 0.42), rPrimary);
+    rHead.position.set(0, 0.56, -0.02);
+    const rVisor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.06), rGlow);
+    rVisor.position.set(0, 0.56, -0.23);
+    const headMeshGroup = new THREE.Group();
+    headMeshGroup.add(rHead, rVisor);
+    headMeshGroup.visible = false;
+    bodyGroup.add(headMeshGroup);
+    playerRig.add(bodyGroup);
+
+    // WebXR Controllers
+    const controller0 = renderer.xr.getController(0);
+    const controller1 = renderer.xr.getController(1);
+    playerRig.add(controller0);
+    playerRig.add(controller1);
+
+    // --- 7. Physics & Controls State ---
+    const velocity = new THREE.Vector3();
+    let isGrounded = false;
+    let isMoonGravity = false;
+    let isThirdPerson = false;
+    let yaw = 0;
+    let pitch = 0;
+    let isDraggingLook = false;
+    let lastLookX = 0;
+    let lastLookY = 0;
+    const keys = {};
+    let leftSwing = 0;
+    let rightSwing = 0;
+    const spawnPos = new THREE.Vector3(0, 2.0, 10.5);
+
+    const toastEl = document.getElementById('toast');
+    const toastText = document.getElementById('toast-text');
+    let toastTimer = null;
+    function showToast(msg) {
+      toastText.textContent = msg;
+      toastEl.classList.remove('hidden-toast');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.add('hidden-toast'), 2600);
+    // Pointer Lock Desktop Look (with safe fallback for sandboxed iframes)
+    renderer.domElement.addEventListener('click', () => {
+      if (renderer.xr.isPresenting || document.pointerLockElement === renderer.domElement) return;
+      try {
+        const lockPromise = renderer.domElement.requestPointerLock?.();
+        if (lockPromise && typeof lockPromise.catch === 'function') {
+          lockPromise.catch(() => {
+            showToast('Pointer lock blocked in preview — drag to look');
+          });
+        }
+      } catch (_) {
+        showToast('Pointer lock blocked in preview — drag to look');
+      }
+    });
+
+    window.addEventListener('pointerlockerror', () => {
+      showToast('Pointer lock blocked in preview — drag to look');
+    });
+
+    window.addEventListener('mousemove', e => {
+      if (document.pointerLockElement === renderer.domElement) {
+        yaw -= e.movementX * 0.0024;
+        pitch = Math.max(-1.42, Math.min(1.42, pitch - e.movementY * 0.0024));
+      } else if (isDraggingLook && !renderer.xr.isPresenting) {
+        const dx = e.clientX - lastLookX;
+        const dy = e.clientY - lastLookY;
+        lastLookX = e.clientX;
+        lastLookY = e.clientY;
+        yaw -= dx * 0.004;
+        pitch = Math.max(-1.42, Math.min(1.42, pitch - dy * 0.004));
+      }
+    });
+
+    window.addEventListener('mousedown', e => {
+      if (renderer.xr.isPresenting) return;
+      if (document.pointerLockElement === renderer.domElement) {
+        if (e.button === 0) triggerHandPush(-1);
+        if (e.button === 2) triggerHandPush(1);
+      } else if (e.target === renderer.domElement && e.button === 0) {
+        isDraggingLook = true;
+        lastLookX = e.clientX;
+        lastLookY = e.clientY;
+        triggerHandPush(-1);
+      } else if (e.target === renderer.domElement && e.button === 2) {
+        triggerHandPush(1);
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      isDraggingLook = false;
+    });
+    window.addEventListener('contextmenu', e => e.preventDefault());
+
+    window.addEventListener('keydown', e => {
+      keys[e.code] = true;
+      if (e.code === 'Space' && isGrounded) {
+        velocity.y = isMoonGravity ? 9.5 : 10.8;
+        isGrounded = false;
+      }
+      if (e.code === 'KeyQ') triggerHandPush(-1);
+      if (e.code === 'KeyE') triggerHandPush(1);
+      if (e.code === 'KeyR') resetPlayer();
+    });
+    window.addEventListener('keyup', e => {
+      keys[e.code] = false;
+    });
+
+    // HUD Buttons
+    document.getElementById('btn-reset').addEventListener('click', resetPlayer);
+
+    document.getElementById('btn-gravity').addEventListener('click', () => {
+      isMoonGravity = !isMoonGravity;
+      document.getElementById('hud-grav').textContent = isMoonGravity ? 'MOON' : 'NORM';
+      showToast(isMoonGravity ? 'Moon Gravity ON!' : 'Normal Gravity ON!');
+    });
+
+    document.getElementById('btn-view').addEventListener('click', () => {
+      isThirdPerson = !isThirdPerson;
+      document.getElementById('view-label').textContent = isThirdPerson ? '3rd Person' : '1st Person';
+      headMeshGroup.visible = isThirdPerson;
+      camera.position.set(0, isThirdPerson ? 0.65 : 0, isThirdPerson ? 3.2 : 0);
+      leftHand.visible = !isThirdPerson;
+      rightHand.visible = !isThirdPerson;
+    });
+
+    // WebXR "ENTER VR" Button Setup
+    const vrBtn = document.getElementById('btn-enter-vr');
+    const vrLabel = document.getElementById('vr-label');
+    let currentSession = null;
+
+    async function toggleVR() {
+      if (!navigator.xr) {
+        showToast('WebXR not supported in this browser (Desktop mode active)');
+        return;
+      }
+      try {
+        if (currentSession) {
+          await currentSession.end();
+        } else {
+          const supported = await navigator.xr.isSessionSupported('immersive-vr');
+          if (!supported) {
+            showToast('No VR headset detected — using Desktop mode');
+            return;
+          }
+          currentSession = await navigator.xr.requestSession('immersive-vr', {
+            optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+          });
+          currentSession.addEventListener('end', () => {
+            currentSession = null;
+            vrLabel.textContent = 'ENTER VR';
+          });
+          await renderer.xr.setSession(currentSession);
+          vrLabel.textContent = 'EXIT VR';
+          showToast('Entered WebXR VR Mode!');
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('Could not start VR session');
+      }
+    }
+    vrBtn.addEventListener('click', toggleVR);
+
+    // --- 8. Main Game Loop ---
+    const clock = new THREE.Clock();
+    const playerRadius = 0.55;
+    const playerHeight = 1.65;
+    let frameCount = 0;
+    let fpsAccum = 0;
+    const hudFps = document.getElementById('hud-fps');
+    const hudHeight = document.getElementById('hud-height');
+
+    renderer.setAnimationLoop(() => {
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+
+      // FPS counter
+      frameCount++;
+      fpsAccum += dt;
+      if (fpsAccum >= 0.4) {
+        hudFps.textContent = Math.round(frameCount / fpsAccum);
+        hudHeight.textContent = playerRig.position.y.toFixed(1) + 'm';
+        frameCount = 0;
+        fpsAccum = 0;
+      }
+
+      // Animate glowing energy rings around Giant Stump
+      animatedRings.forEach(r => {
+        r.mesh.rotation.z += dt * r.speed;
+      });
+
+      // Animate jump pad rings
+      jumpPads.forEach(pad => {
+        pad.ring.position.y = pad.baseY + ((t * 1.4 + pad.phase) % 1.2);
+        const s = 1 + ((t * 1.4 + pad.phase) % 1.2) * 0.28;
+        pad.ring.scale.set(s, s, 1);
+      });
+
+      // Desktop camera rotation
+      if (!renderer.xr.isPresenting) {
+        headPivot.rotation.order = 'YXZ';
+        headPivot.rotation.y = yaw;
+        headPivot.rotation.x = pitch;
+      }
+
+      // Movement Input (WASD / Arrows)
+      const moveInput = new THREE.Vector3();
+      if (keys['KeyW'] || keys['ArrowUp']) moveInput.z -= 1;
+      if (keys['KeyS'] || keys['ArrowDown']) moveInput.z += 1;
+      if (keys['KeyA'] || keys['ArrowLeft']) moveInput.x -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) moveInput.x += 1;
+
+      if (moveInput.lengthSq() > 0) {
+        moveInput.normalize();
+        const moveQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, renderer.xr.isPresenting ? camera.rotation.y : yaw, 0));
+        moveInput.applyQuaternion(moveQuat);
+        const speed = isGrounded ? 10.5 : 6.2;
+        velocity.x += (moveInput.x * speed - velocity.x) * Math.min(1, dt * (isGrounded ? 10 : 3.2));
+        velocity.z += (moveInput.z * speed - velocity.z) * Math.min(1, dt * (isGrounded ? 10 : 3.2));
+      } else if (isGrounded) {
+        velocity.x *= Math.max(0, 1 - dt * 8.5);
+        velocity.z *= Math.max(0, 1 - dt * 8.5);
+      }
+
+      // Gravity
+      const gravity = isMoonGravity ? -7.8 : -22.5;
+      velocity.y += gravity * dt;
+
+      // Apply movement
+      playerRig.position.addScaledVector(velocity, dt);
+
+      // Jump Pad check
+      for (const pad of jumpPads) {
+        const dx = playerRig.position.x - pad.pos.x;
+        const dz = playerRig.position.z - pad.pos.z;
+        const dy = Math.abs((playerRig.position.y - playerHeight) - pad.pos.y);
+        if (Math.hypot(dx, dz) < pad.radius && dy < 1.2 && velocity.y < 10) {
+          velocity.y = pad.boost * (isMoonGravity ? 1.18 : 1.0);
+          isGrounded = false;
+          showToast('BOOST JUMP!');
+        }
+      }
+
+      // Solid Box Collisions (Floor, Walls, Pillars, Islands)
+      isGrounded = false;
+      const feetY = playerRig.position.y - playerHeight;
+      for (const col of collidables) {
+        const b = col.box;
+        if (
+          playerRig.position.x + playerRadius > b.min.x &&
+          playerRig.position.x - playerRadius < b.max.x &&
+          playerRig.position.z + playerRadius > b.min.z &&
+          playerRig.position.z - playerRadius < b.max.z &&
+          feetY < b.max.y &&
+          playerRig.position.y > b.min.y
+        ) {
+          // Landing on top surface
+          if (velocity.y <= 0 && feetY >= b.max.y - 0.95) {
+            playerRig.position.y = b.max.y + playerHeight;
+            velocity.y = 0;
+            isGrounded = true;
+          } else {
+            // Lateral wall push-out
+            const overlapLeft = (playerRig.position.x + playerRadius) - b.min.x;
+            const overlapRight = b.max.x - (playerRig.position.x - playerRadius);
+            const overlapFront = (playerRig.position.z + playerRadius) - b.min.z;
+            const overlapBack = b.max.z - (playerRig.position.z - playerRadius);
+            const minOverlap = Math.min(overlapLeft, overlapRight, overlapFront, overlapBack);
+            if (minOverlap === overlapLeft) { playerRig.position.x = b.min.x - playerRadius; velocity.x = Math.min(0, velocity.x); }
+            else if (minOverlap === overlapRight) { playerRig.position.x = b.max.x + playerRadius; velocity.x = Math.max(0, velocity.x); }
+            else if (minOverlap === overlapFront) { playerRig.position.z = b.min.z - playerRadius; velocity.z = Math.min(0, velocity.z); }
+            else { playerRig.position.z = b.max.z + playerRadius; velocity.z = Math.max(0, velocity.z); }
+          }
+        }
+      }
+
+      // Respawn if player falls into the void
+      if (playerRig.position.y < -18) {
+        resetPlayer();
+      }
+
+      // Hand Swing Animations
+      leftSwing = Math.max(0, leftSwing - dt * 4.5);
+      rightSwing = Math.max(0, rightSwing - dt * 4.5);
+      const bob = Math.sin(t * 2.5) * 0.015;
+      leftHand.position.set(-0.42, -0.34 + bob - leftSwing * 0.14, -0.58 - leftSwing * 0.24);
+      leftHand.rotation.x = -leftSwing * 0.65;
+      rightHand.position.set(0.42, -0.34 - bob - rightSwing * 0.14, -0.58 - rightSwing * 0.24);
+      rightHand.rotation.x = -rightSwing * 0.65;
+
+      renderer.render(scene, camera);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
